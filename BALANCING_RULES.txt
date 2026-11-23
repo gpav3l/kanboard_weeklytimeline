@@ -1,0 +1,65 @@
+WEEKLY TIMELINE BALANCING RULES
+================================
+
+Scope
+-----
+The scheduler works in Monday-to-Friday order for the current user.
+Balancing is global: the task counts across all groups are balanced before
+tasks are written into each group.
+
+Task eligibility
+----------------
+1. Only open tasks assigned to the current user are eligible.
+2. A task must match at least one project, column, category and tag filter in
+   its group.
+3. A task may appear in multiple groups when it matches each group's filters.
+4. All matching tasks are considered on every force refresh.
+5. A task whose start date is before the displayed week is treated like a task
+   without a start date.
+6. A task starting Monday through Friday in the displayed week cannot be
+   scheduled before its start day.
+7. A task starting after the displayed week's Friday is not scheduled in that
+   week.
+
+Daily capacity
+--------------
+1. Daily capacity is hours_per_day / min_time_per_task.
+2. The number of tasks on each weekday must not exceed that daily capacity.
+3. The scheduler performs three passes: group distribution, merged global
+   placement, then threshold fine-tuning.
+4. When the final threshold cannot be satisfied, tasks are moved to a
+   neighboring day when possible. Otherwise they are skipped and reported by
+   the timeline warning.
+
+Group mixing
+------------
+1. Each group is sorted into priority buckets, then its tasks are distributed
+   evenly across Monday through Friday.
+2. The per-group plans are merged into one common list using oldest creation
+   date first, then higher numeric priority, then lower task ID.
+3. When choosing a global day, the scheduler prefers a lower total task count,
+   avoids putting a high-priority task from another group on the same day, and
+   then balances the number of tasks from each group across the days.
+4. Capacity is checked again in the final threshold pass; a task is moved to
+   the nearest neighboring day with free capacity before it is skipped.
+
+Placement order
+---------------
+1. Earlier-created tasks are considered first.
+2. If creation dates are equal, higher numeric Kanboard priority is considered
+   first.
+3. If both creation date and priority are equal, lower task ID is considered
+   first; the group index breaks any remaining tie.
+4. Group distribution uses each group's priority buckets; oldest-created
+   tasks are distributed first within each bucket.
+5. The final merge preserves the global oldest-first order, with higher
+   numeric priority used only when creation dates are equal.
+
+Display order
+-------------
+1. Tasks are displayed by weekday.
+2. Within a weekday, higher priority is displayed first.
+3. Older tasks are displayed before newer tasks when priorities are equal.
+4. Lower task IDs break a remaining tie.
+5. Group row positions are calculated independently after global placement, so
+   each group stays readable while global daily capacity remains balanced.
