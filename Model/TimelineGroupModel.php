@@ -30,14 +30,6 @@ class TimelineGroupModel extends Base
             ->findOne();
     }
 
-    public function getByName($userId, $name)
-    {
-        return $this->db->table(self::TABLE)
-            ->eq('user_id', $userId)
-            ->eq('name', $name)
-            ->findOne();
-    }
-
     public function save($userId, array $groups)
     {
         $existing = $this->getAllByUser($userId);

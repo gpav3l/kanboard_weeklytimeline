@@ -5,7 +5,6 @@ namespace Kanboard\Plugin\WeeklyTimeline;
 use Pimple\Container;
 use Kanboard\Model\ProjectModel;
 use Kanboard\Model\TaskModel;
-use Kanboard\Model\TaskTagModel;
 
 class TaskFinder
 {
@@ -130,7 +129,7 @@ class TaskFinder
 
         return array_values(array_filter($tasks, function ($task) use ($tagMatches, $categoryIds) {
             return in_array((int) $task['category_id'], $categoryIds, true)
-                || ! empty($tagMatches[(int) $task['id']]);
+                && ! empty($tagMatches[(int) $task['id']]);
         }));
     }
 

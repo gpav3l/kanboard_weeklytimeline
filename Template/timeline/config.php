@@ -65,7 +65,6 @@ function wt_single_field($field, $label, $value, $placeholder)
     <?= $this->form->number('hours_per_day', $values, $errors, array('required', 'min="0"', 'max="24"', 'step="0.25"')) ?>
     <?= $this->form->label(t('Minimum hours per task'), 'min_time_per_task') ?>
     <?= $this->form->number('min_time_per_task', $values, $errors, array('min="0"', 'max="24"', 'step="0.25"')) ?>
-    <?= $this->form->checkbox('show_week', t('Open the timeline in week view by default'), 1, ! empty($values['show_week'])) ?>
     <p class="form-help"><?= t('Use ; to separate column, category and tag names. Empty include/exclude fields allow or ignore all columns. Categories and tags match any item in their list.') ?></p>
     <?php foreach ($groups as $groupIndex => $group): ?>
         <fieldset class="timeline-group" data-group="<?= (int) $groupIndex ?>">
@@ -138,7 +137,7 @@ function wt_single_field($field, $label, $value, $placeholder)
     <fieldset class="timeline-group" data-group="__GROUP__">
         <input type="hidden" name="groups[__GROUP__][id]" value="0">
         <div class="timeline-group-name"><label for="group-name-__GROUP__">Group name</label><input id="group-name-__GROUP__" type="text" name="groups[__GROUP__][name]" value="New group" required></div>
-        <div class="timeline-config-table-wrap"><table class="timeline-config-table"><thead><tr><th>Project (combobox)</th><th>Search columns</th><th>Ignore columns</th><th>Categories</th><th>Tags</th><th>Row</th></tr></thead><tbody class="timeline-filter-rows"></tbody></table></div>
+        <div class="timeline-config-table-wrap"><table class="timeline-config-table"><thead><tr><th><?= t('Project (combobox)') ?></th><th><?= t('Search columns') ?></th><th><?= t('Ignore columns') ?></th><th><?= t('Categories') ?></th><th><?= t('Tags') ?></th><th><?= t('Actions') ?></th></tr></thead><tbody class="timeline-filter-rows"></tbody></table></div>
         <button type="button" class="btn js-add-timeline-row">Add project row</button>
     </fieldset>
 </script>

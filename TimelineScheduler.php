@@ -3,14 +3,7 @@
 namespace Kanboard\Plugin\WeeklyTimeline;
 
 use Pimple\Container;
-use Kanboard\Model\ColumnModel;
-use Kanboard\Model\ProjectModel;
 use Kanboard\Model\TaskModel;
-use Kanboard\Plugin\WeeklyTimeline\Model\TimelineGroupModel;
-use Kanboard\Plugin\WeeklyTimeline\Model\TimelineGroupFilterModel;
-use Kanboard\Plugin\WeeklyTimeline\Model\TimelineSnapshotModel;
-use Kanboard\Plugin\WeeklyTimeline\TimelineSettingsModel;
-use Kanboard\Plugin\WeeklyTimeline\TaskFinder;
 
 class TimelineScheduler
 {
@@ -262,6 +255,7 @@ class TimelineScheduler
                 'group' => $candidate['group'],
                 'task' => $candidate['task'],
                 'day' => $bestDay,
+                'minimum_day' => (int) $candidate['minimum_day'],
             );
         }
 

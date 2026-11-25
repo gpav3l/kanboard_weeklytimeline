@@ -3,8 +3,9 @@
 namespace Kanboard\Plugin\WeeklyTimeline\Schema;
 
 use PDO;
+use PDOException;
 
-const VERSION = 7;
+const VERSION = 8;
 
 function version_1(PDO $pdo)
 {
@@ -151,4 +152,15 @@ function version_7(PDO $pdo)
     INNER JOIN ranked ON ranked.id = snapshots.id
     WHERE ranked.duplicate_rank > 1');
     $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD CONSTRAINT weekly_timeline_snapshots_unique UNIQUE(user_id, group_id, week_start, task_id)');
+}
+
+function version_8(PDO $pdo)
+{
+    try {
+        $pdo->exec('ALTER TABLE weekly_timeline_settings DROP COLUMN show_week');
+    } catch (PDOException $e) {
+        if (strpos($e->getMessage(), 'does not exist') === false) {
+            throw $e;
+        }
+    }
 }

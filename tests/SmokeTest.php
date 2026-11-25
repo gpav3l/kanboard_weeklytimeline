@@ -31,6 +31,7 @@ require '/var/www/app/plugins/WeeklyTimeline/Schema/Sqlite.php';
 \Kanboard\Plugin\WeeklyTimeline\Schema\version_5($pdo);
 \Kanboard\Plugin\WeeklyTimeline\Schema\version_6($pdo);
 \Kanboard\Plugin\WeeklyTimeline\Schema\version_7($pdo);
+\Kanboard\Plugin\WeeklyTimeline\Schema\version_8($pdo);
 require '/var/www/app/plugins/WeeklyTimeline/Model/TimelineGroupModel.php';
 
 $migrated = $pdo->query('SELECT group_id, project_id FROM weekly_timeline_group_filters')->fetchAll(PDO::FETCH_ASSOC);

@@ -4,9 +4,8 @@ use Kanboard\Plugin\WeeklyTimeline\TimelineScheduler;
 $days = $timeline['days'];
 $dayLabels = array(t('Monday'), t('Tuesday'), t('Wednesday'), t('Thursday'), t('Friday'));
 $dayOfWeek = (int) date('w', $today);
-$todayIndex = $dayOfWeek >= 1 && $dayOfWeek <= 5 ? $dayOfWeek : TimelineScheduler::WEEK_DAYS;
-$visibleDays = $show_week ? range(1, TimelineScheduler::WEEK_DAYS) : array(min($todayIndex, TimelineScheduler::WEEK_DAYS));
-$isTodayColumn = $show_week && $dayOfWeek >= 1 && $dayOfWeek <= 5 && in_array($dayOfWeek, $visibleDays, true);
+$visibleDays = range(1, TimelineScheduler::WEEK_DAYS);
+$isTodayColumn = $dayOfWeek >= 1 && $dayOfWeek <= 5;
 ?>
 <div class="weekly-timeline"
      data-week-key="<?= $this->text->e(date('Y-m-d', (int) $week_start)) ?>"
@@ -15,8 +14,6 @@ $isTodayColumn = $show_week && $dayOfWeek >= 1 && $dayOfWeek <= 5 && in_array($d
 <div class="page-header">
     <h2><?= t('Weekly timeline') ?></h2>
     <ul>
-        <li><?= $this->url->icon('calendar', t('Show week'), 'TimelineController', 'show', array('week' => 1, 'plugin' => 'WeeklyTimeline')) ?></li>
-        <li><?= $this->url->icon('calendar', t('Show today'), 'TimelineController', 'show', array('plugin' => 'WeeklyTimeline')) ?></li>
         <li><?= $this->url->icon('cog', t('Configuration'), 'TimelineController', 'config', array('plugin' => 'WeeklyTimeline')) ?></li>
     </ul>
 </div>
@@ -37,6 +34,7 @@ $isTodayColumn = $show_week && $dayOfWeek >= 1 && $dayOfWeek <= 5 && in_array($d
 <?php if (empty($timeline['groups'])): ?>
     <div class="alert alert-info"><?= t('Create groups in the timeline configuration to schedule tasks.') ?></div>
 <?php else: ?>
+    <div class="weekly-timeline-table-wrap">
     <table class="weekly-timeline-table">
         <thead>
             <tr>
@@ -57,7 +55,7 @@ $isTodayColumn = $show_week && $dayOfWeek >= 1 && $dayOfWeek <= 5 && in_array($d
                     <?= $this->text->e($group['name']) ?>
                 </th>
         <?php foreach ($visibleDays as $day): ?>
-                    <td class="<?= $day === $todayIndex ? 'is-today' : '' ?>">
+                    <td class="<?= $isTodayColumn && $dayOfWeek === $day ? 'is-today' : '' ?>">
                         <?php foreach ($days[$day] as $task): if ((int) $task['group_id'] !== (int) $group['id']) continue; ?>
                             <div class="timeline-task timeline-task-<?= $this->text->e($task['task_status']) ?>"
                                  title="<?= $task['status_reason'] ? $this->text->e($task['status_reason']) : '' ?>">
@@ -74,5 +72,6 @@ $isTodayColumn = $show_week && $dayOfWeek >= 1 && $dayOfWeek <= 5 && in_array($d
         <?php endforeach ?>
         </tbody>
     </table>
+    </div>
 <?php endif ?>
 </div>

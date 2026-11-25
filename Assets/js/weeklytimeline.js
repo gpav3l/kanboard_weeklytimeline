@@ -28,7 +28,11 @@ document.addEventListener('DOMContentLoaded', function () {
     function addRow(group) {
         var table = group.querySelector('.timeline-filter-rows');
         if (! table || ! group.dataset.group) return;
-        var index = table.querySelectorAll('.timeline-filter').length;
+        var index = 0;
+        table.querySelectorAll('.timeline-filter').forEach(function (row) {
+            var value = parseInt(row.dataset.filterIndex, 10);
+            if (! isNaN(value) && value >= index) index = value + 1;
+        });
         var template = document.getElementById('timeline-row-template');
         if (! template) return;
         var html = template.innerHTML

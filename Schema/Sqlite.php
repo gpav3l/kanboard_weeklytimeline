@@ -4,7 +4,7 @@ namespace Kanboard\Plugin\WeeklyTimeline\Schema;
 
 use PDO;
 
-const VERSION = 7;
+const VERSION = 8;
 
 function version_1(PDO $pdo)
 {
@@ -202,5 +202,13 @@ function version_7(PDO $pdo)
             $pdo->exec('ROLLBACK');
         }
         throw $e;
+    }
+}
+
+function version_8(PDO $pdo)
+{
+    $columns = $pdo->query('PRAGMA table_info(weekly_timeline_settings)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (in_array('show_week', $columns, true)) {
+        $pdo->exec('ALTER TABLE weekly_timeline_settings DROP COLUMN show_week');
     }
 }

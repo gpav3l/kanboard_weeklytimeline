@@ -5,7 +5,7 @@ namespace Kanboard\Plugin\WeeklyTimeline\Schema;
 use PDO;
 use PDOException;
 
-const VERSION = 7;
+const VERSION = 8;
 
 function version_1(PDO $pdo)
 {
@@ -179,6 +179,17 @@ function version_7(PDO $pdo)
         $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD UNIQUE KEY weekly_timeline_snapshots_unique (user_id, group_id, week_start, task_id)');
     } catch (PDOException $e) {
         if (strpos($e->getMessage(), 'Duplicate key name') === false) {
+            throw $e;
+        }
+    }
+}
+
+function version_8(PDO $pdo)
+{
+    try {
+        $pdo->exec('ALTER TABLE weekly_timeline_settings DROP COLUMN show_week');
+    } catch (PDOException $e) {
+        if (strpos($e->getMessage(), "Can't DROP") === false && strpos($e->getMessage(), 'check that column/key exists') === false) {
             throw $e;
         }
     }

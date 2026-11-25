@@ -8,7 +8,7 @@ does not reshuffle while the user is working through it.
 
 Copy this directory to `kanboard/plugins/WeeklyTimeline` and open
 **My dashboard → Weekly timeline**. The plugin creates its own tables on
-first load. Groups, capacity settings, display preference, and the current
+first load. Groups, capacity settings, and the current
 week snapshot are stored per user. The timeline link is available from the
 top-bar menu; configuration is at `/timeline/config`.
 
@@ -29,9 +29,10 @@ and tag requirements are **any** matches within their respective lists. The
 same task may appear in more than one group when it matches each group's
 filters.
 
-Global settings include daily capacity, minimum hours per task, and whether
-the page opens in week view by default. The **Refresh timeline / start new
-week** button forces a new snapshot and signals that a new week begins.
+Global settings include daily capacity and minimum hours per task. The
+timeline always shows the full Monday–Friday week; there is no single-day
+view. The **Refresh timeline / start new week** button forces a new snapshot
+and signals that a new week begins.
 
 ## Timeline lifecycle and refresh
 
@@ -78,7 +79,6 @@ rules are also recorded in `BALANCING_RULES.txt`.
 
 ## Display
 
-The view defaults to today and supports a Monday–Friday week view. Each cell
-shows daily capacity per task, task links, project/column context, and any
-disabled/removed reason. Disabled items are visually muted and struck through
-until the next refresh.
+The view defaults to a Monday–Friday week view. Each cell shows daily capacity
+per task, task links, project/column context, and any disabled/removed reason.
+Disabled items are visually muted and struck through until the next refresh.

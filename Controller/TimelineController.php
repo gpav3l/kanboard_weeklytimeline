@@ -3,10 +3,6 @@
 namespace Kanboard\Plugin\WeeklyTimeline\Controller;
 
 use Kanboard\Controller\BaseController;
-use Kanboard\Plugin\WeeklyTimeline\Model\TimelineGroupModel;
-use Kanboard\Plugin\WeeklyTimeline\Model\TimelineGroupFilterModel;
-use Kanboard\Plugin\WeeklyTimeline\TimelineScheduler;
-use Kanboard\Plugin\WeeklyTimeline\TimelineSettingsModel;
 
 class TimelineController extends BaseController
 {
@@ -23,7 +19,6 @@ class TimelineController extends BaseController
             $settings['week_start'] = $weekStart;
             $this->timelineSettingsModel->save($userId, $settings);
         }
-        $showWeek = $this->request->getStringParam('week') === '1' || $settings['show_week'] || $refresh;
         $result = $this->timelineScheduler->build($userId, $weekStart, $refresh || $autoRefresh);
         $days = $this->timelineScheduler->getDays($weekStart);
         $today = time();
@@ -33,7 +28,6 @@ class TimelineController extends BaseController
             'timeline' => $result,
             'days' => $days,
             'today' => $today,
-            'show_week' => $showWeek,
             'week_start' => $weekStart,
             'refreshed' => $refresh,
             'auto_refresh' => $autoRefresh,
@@ -49,7 +43,6 @@ class TimelineController extends BaseController
             'hours_per_day' => $settings['hours_per_day'],
             'min_time_per_task' => $settings['min_time_per_task'],
             'week_start' => $settings['week_start'],
-            'show_week' => $settings['show_week'] ? 1 : 0,
             'groups' => empty($groups) ? $this->defaultGroups() : $groups,
         );
 
@@ -64,12 +57,12 @@ class TimelineController extends BaseController
 
     public function save()
     {
+        $this->checkCSRFForm();
         $userId = $this->userSession->getId();
         $settings = array(
             'hours_per_day' => $this->request->getRawValue('hours_per_day'),
             'min_time_per_task' => $this->request->getRawValue('min_time_per_task') ?: 0,
             'week_start' => $this->request->getRawValue('week_start') ?: $this->timelineScheduler->getWeekStart(),
-            'show_week' => $this->postedCheckboxValue('show_week'),
         );
         $posted = $this->request->getRawValue('groups');
         $postedGroups = is_array($posted) ? $posted : array();
@@ -144,6 +137,7 @@ class TimelineController extends BaseController
 
     public function save_row()
     {
+        $this->checkCSRFForm();
         $userId = $this->userSession->getId();
         $posted = $this->request->getRawValue('groups');
         $postedGroups = is_array($posted) ? $posted : array();
@@ -187,11 +181,6 @@ class TimelineController extends BaseController
         $this->timelineScheduler->build($userId, $this->timelineScheduler->getWeekStart(), true);
         $this->flash->success(t('Timeline configuration saved.'));
         $this->response->redirect($this->helper->url->to('TimelineController', 'config', array('plugin' => 'WeeklyTimeline')));
-    }
-
-    public function saveRow()
-    {
-        return $this->save_row();
     }
 
     public function remove()
@@ -327,51 +316,6 @@ class TimelineController extends BaseController
         }
 
         return $groups;
-    }
-
-    private function validateFilter($projectId, array $filter, array $projectOptions, array $filterOptions)
-    {
-        if ($projectId <= 0 || ! isset($projectOptions[$projectId])) {
-            return t('Select an existing project.');
-        }
-
-        $selected = array(
-            'categories' => $this->postedIds($filter, 'category_ids', 'category_id'),
-            'columns' => $this->postedIds($filter, 'included_column_ids', 'column_id'),
-            'tags' => $this->postedIds($filter, 'tag_ids', 'tag_id'),
-        );
-        foreach ($selected as $type => $valueIds) {
-            foreach ($valueIds as $valueId) {
-                $available = isset($filterOptions[$projectId][$type]) ? $filterOptions[$projectId][$type] : array();
-                if (array_key_exists($valueId, $available)) {
-                    continue;
-                }
-                if ($type === 'categories') {
-                    return t('The selected category does not belong to the selected project.');
-                }
-                if ($type === 'columns') {
-                    return t('The selected column does not belong to the selected project.');
-                }
-                return t('The selected tag is not available for the selected project.');
-            }
-        }
-
-        $excludedColumnIds = $this->postedIds($filter, 'excluded_column_ids');
-        if (! empty($excludedColumnIds)) {
-            $columns = isset($filterOptions[$projectId]['columns']) ? $filterOptions[$projectId]['columns'] : array();
-            foreach ($excludedColumnIds as $columnId) {
-                if (! array_key_exists($columnId, $columns)) {
-                    return t('The excluded column does not belong to the selected project.');
-                }
-            }
-        }
-
-        $includedColumnIds = $selected['columns'];
-        if (! empty($includedColumnIds) && ! empty($excludedColumnIds) && array_intersect($includedColumnIds, $excludedColumnIds)) {
-            return t('A column cannot be included and excluded at the same time.');
-        }
-
-        return null;
     }
 
     private function postedFilters(array $group, array $storedFilters, array $projectOptions, array $filterOptions, $groupIndex, array &$errors)
@@ -511,16 +455,6 @@ class TimelineController extends BaseController
         }
     }
 
-    private function postedCheckboxValue($name)
-    {
-        $value = $this->request->getRawValue($name);
-        if (is_array($value)) {
-            $value = end($value);
-        }
-
-        return in_array(strtolower(trim((string) $value)), array('1', 'true', 'yes', 'on'), true);
-    }
-
     private function renderConfig($userId, array $postedGroups, array $errors)
     {
         $settings = $this->timelineSettingsModel->get($userId);
@@ -548,7 +482,6 @@ class TimelineController extends BaseController
                 'hours_per_day' => $this->request->getRawValue('hours_per_day'),
                 'min_time_per_task' => $this->request->getRawValue('min_time_per_task') ?: 0,
                 'week_start' => $this->request->getRawValue('week_start') ?: $settings['week_start'],
-                'show_week' => $this->postedCheckboxValue('show_week') ? 1 : 0,
                 'groups' => $groups,
             ),
             'errors' => $errors,

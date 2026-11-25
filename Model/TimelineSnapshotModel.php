@@ -35,11 +35,4 @@ class TimelineSnapshotModel extends Base
         return true;
     }
 
-    public function setStatus($userId, $taskId, $status)
-    {
-        return $this->db->table(self::TABLE)
-            ->eq('user_id', $userId)
-            ->eq('task_id', $taskId)
-            ->update(array('task_status' => $status));
-    }
 }

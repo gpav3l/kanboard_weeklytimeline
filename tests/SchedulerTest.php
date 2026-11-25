@@ -11,6 +11,8 @@ use Kanboard\Plugin\WeeklyTimeline\Model\TimelineSnapshotModel;
 use Kanboard\Plugin\WeeklyTimeline\TimelineSettingsModel;
 use Kanboard\Model\ProjectModel;
 use Kanboard\Model\TaskCreationModel;
+use Kanboard\Model\TagModel;
+use Kanboard\Model\TaskTagModel;
 
 class SchedulerTest extends Base
 {
@@ -33,6 +35,7 @@ class SchedulerTest extends Base
         \Kanboard\Plugin\WeeklyTimeline\Schema\version_5($this->container['db']->getConnection());
         \Kanboard\Plugin\WeeklyTimeline\Schema\version_6($this->container['db']->getConnection());
         \Kanboard\Plugin\WeeklyTimeline\Schema\version_7($this->container['db']->getConnection());
+        \Kanboard\Plugin\WeeklyTimeline\Schema\version_8($this->container['db']->getConnection());
 
         $this->container['timelineGroupModel'] = function ($container) {
             return new TimelineGroupModel($container);
@@ -302,7 +305,6 @@ class SchedulerTest extends Base
             'hours_per_day' => 8,
             'min_time_per_task' => 4,
             'week_start' => $weekStart,
-            'show_week' => 1,
         ));
         $result = $this->scheduler()->build($userId, $weekStart, true);
 
@@ -451,6 +453,100 @@ class SchedulerTest extends Base
 
         $this->assertEmpty($filterModel->getByUserAndGroup($userId, $groupId));
         $this->assertEmpty($groupModel->getAllByUser($userId));
+    }
+
+    public function testThresholdMoveRespectsMinimumScheduledDay()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel = new TimelineGroupModel($this->container);
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 5);
+        foreach ($taskIds as $index => $taskId) {
+            $this->container['db']->table('tasks')->eq('id', $taskId)->update(array(
+                'date_started' => $weekStart + 4 * 86400,
+            ));
+        }
+        $this->timelineSettings()->save($userId, array(
+            'hours_per_day' => 8,
+            'min_time_per_task' => 8,
+            'week_start' => $weekStart,
+        ));
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+        $scheduled = $this->scheduledTasks($result);
+
+        $this->assertCount(1, $scheduled);
+        foreach ($scheduled as $task) {
+            $this->assertSame(5, (int) $task['scheduled_day']);
+        }
+    }
+
+    public function testCategoryAndTagFiltersRequireBothWhenBothSet()
+    {
+        $userId = 1;
+        $projectId = $this->createProjects($userId, 1)[0];
+        $columnId = $this->container['db']->table('columns')->insert(array(
+            'title' => 'Timeline category tag column',
+            'position' => 1,
+            'project_id' => $projectId,
+        ));
+        $categoryId = $this->container['db']->table('project_has_categories')->insert(array(
+            'project_id' => $projectId,
+            'name' => 'Only category',
+        ));
+        $tagModel = new TagModel($this->container);
+        $tagId = $tagModel->create($projectId, 'Only tag');
+
+        $taskCreationModel = new TaskCreationModel($this->container);
+        $bothTask = $taskCreationModel->create(array(
+            'title' => 'Both task',
+            'project_id' => $projectId,
+            'column_id' => $columnId,
+            'owner_id' => $userId,
+            'category_id' => $categoryId,
+        ));
+        $categoryOnlyTask = $taskCreationModel->create(array(
+            'title' => 'Category only task',
+            'project_id' => $projectId,
+            'column_id' => $columnId,
+            'owner_id' => $userId,
+            'category_id' => $categoryId,
+        ));
+        $tagOnlyTask = $taskCreationModel->create(array(
+            'title' => 'Tag only task',
+            'project_id' => $projectId,
+            'column_id' => $columnId,
+            'owner_id' => $userId,
+            'category_id' => 0,
+        ));
+        $taskTagModel = new TaskTagModel($this->container);
+        $taskTagModel->associateTag($bothTask, $tagId);
+        $taskTagModel->associateTag($tagOnlyTask, $tagId);
+
+        $groupModel = new TimelineGroupModel($this->container);
+        $filterModel = new TimelineGroupFilterModel($this->container);
+        $saved = $groupModel->save($userId, array(
+            array('name' => 'Both filters', 'hours_per_day' => 8, 'filters' => array(array(
+                'project_id' => $projectId,
+                'category_ids' => array($categoryId),
+                'tag_ids' => array($tagId),
+            ))),
+        ));
+        $filterModel->save($userId, (int) $saved[0]['id'], $saved[0]['filters']);
+        $groups = $groupModel->getAllByUser($userId);
+        foreach ($groups as $index => $group) {
+            $groups[$index]['filters'] = $filterModel->getByUserAndGroup($userId, $group['id']);
+        }
+
+        $finder = new TaskFinder($this->container);
+        $titles = array_column($finder->find($userId, $groups[0]), 'title');
+        $this->assertSame(array('Both task'), $titles);
+        $this->assertNotContains('Category only task', $titles);
+        $this->assertNotContains('Tag only task', $titles);
     }
 
     private function scheduler()
