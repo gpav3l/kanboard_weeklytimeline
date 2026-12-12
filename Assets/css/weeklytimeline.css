@@ -20,3 +20,12 @@
 .timeline-config-table .timeline-select, .timeline-config-table input[type="text"] { width:100%; min-width:130px; box-sizing:border-box; }
 .timeline-config-table .timeline-row-actions { min-width:0; white-space:nowrap; text-align:center; }
 .timeline-workload { display:block; margin-top:4px; font-size:12px; font-weight:600; color:#5a6675; }
+
+.timeline-priority { display:inline-block; min-width:22px; padding:0 4px; margin-right:4px; border-radius:3px; font-size:11px; font-weight:700; line-height:16px; text-align:center; color:#fff; vertical-align:middle; }
+.timeline-priority-0 { background:#94a3b8; }
+.timeline-priority-1 { background:#3b82f6; }
+.timeline-priority-2 { background:#f59e0b; }
+.timeline-priority-3 { background:#dc2626; }
+.timeline-priority-other { background:#6b7280; }
+.weekly-timeline-priority-legend { display:flex; align-items:center; gap:4px; }
+.weekly-timeline-priority-legend .timeline-priority { cursor:help; }

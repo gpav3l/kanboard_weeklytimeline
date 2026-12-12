@@ -20,6 +20,20 @@ Task eligibility
    scheduled before its start day.
 7. A task starting after the displayed week's Friday is not scheduled in that
    week.
+8. When a task owns a subtask list, each open subtask (Todo or In progress) is
+   planned as its own task and consumes daily capacity; the parent task is not
+   planned while it has open subtasks.
+9. A task whose subtasks are all Done (or that has no subtasks) is planned as
+   a single task.
+10. Subtask entries are displayed as "<task name>:<subtask name>"; doing or
+    deleting a subtask disables its entry until the next refresh.
+11. Subtasks of one task are sequential: subtask n may only be started after
+    subtask n-1 is done, so subtask n is never scheduled on an earlier day
+    than subtask n-1.
+12. To keep the week balanced, a task's subtasks reuse the days the balancer
+    assigned them, sorted into order (earliest day to the first subtask). The
+    daily counts and workload are therefore unchanged, and a long chain is
+    spread over the week instead of piling up on Friday.
 
 Daily capacity
 --------------
@@ -54,6 +68,12 @@ Placement order
    tasks are distributed first within each bucket.
 5. The final merge preserves the global oldest-first order, with higher
    numeric priority used only when creation dates are equal.
+6. When the planned tasks do not all share the same priority, the
+   highest-priority work may take an earlier day that is up to one task
+   heavier than the lightest day, so it gathers at the start of the week.
+   When all tasks share the same priority, no such bias is applied.
+7. A day never receives more than one task above the lightest day just
+   because of priority, keeping the per-day counts within one of each other.
 
 Display order
 -------------

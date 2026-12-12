@@ -77,8 +77,47 @@ The scheduler runs three passes:
 Only open tasks assigned to the current user are eligible. The balancing
 rules are also recorded in `BALANCING_RULES.txt`.
 
+Priority also shapes the week. When the planned tasks do not all share the same
+priority, the highest-priority work may take an earlier day even if that day
+already carries one more task than the lightest day, so urgent work gathers at
+the start of the week while the per-day counts still stay within one task of
+each other. When every task has the same priority this bias is not applied and
+the week is spread evenly.
+
+### Subtasks
+
+When an eligible task owns a subtask list, the task itself is no longer
+planned as a single item. Each open subtask (status **Todo** or **In
+progress**) is planned like a task of its own, so it takes its own slot in the
+balancing passes and counts against the daily capacity. The weekly timeline
+shows those entries as `<task name>:<subtask name>` and they link to the parent
+task.
+
+A task whose subtasks are all **Done** has no open subtask left, so it keeps a
+single task entry. Doing a subtask disables its entry in an already open snapshot
+until the next refresh; the refresh drops it and reschedules the remaining
+subtasks. The same applies when a subtask is deleted.
+
+Subtasks are sequential: subtask *n* may only be started after subtask *n-1* is
+done, so the scheduler never places subtask *n* on an earlier day than subtask
+*n-1*. To keep the workload even, all items are spread across Monday–Friday
+first and a task's subtasks then reuse those already-assigned days in order
+(earliest day to the first subtask, and so on). The daily counts are unchanged,
+so a long chain is spread over the whole week instead of piling its tail onto
+Friday.
+
 ## Display
 
 The view defaults to a Monday–Friday week view. Each cell shows daily capacity
 per task, task links, project/column context, and any disabled/removed reason.
 Disabled items are visually muted and struck through until the next refresh.
+
+Every task and subtask carries a colour-coded priority badge using Kanboard's
+four-level priority scale: **P0** (lowest), **P1**, **P2** and **P3** (highest).
+The badge colours run from grey for P0 to red for P3, and hovering it shows the
+level name. A subtask shows the priority of its parent task. A small legend next
+to the timeline summary repeats the scale so the levels can be read at a glance.
+
+Inside a cell the entries are ordered highest priority first (**P3** down to
+**P0**), then older tasks before newer ones when the priority is equal, with
+tasks whose id is lower first; a task's subtasks keep their work order.

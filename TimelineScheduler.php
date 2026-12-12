@@ -3,11 +3,13 @@
 namespace Kanboard\Plugin\WeeklyTimeline;
 
 use Pimple\Container;
+use Kanboard\Model\SubtaskModel;
 use Kanboard\Model\TaskModel;
 
 class TimelineScheduler
 {
     const WEEK_DAYS = 5;
+    const PRIORITY_DAY_SLACK = 1;
 
     private $timelineGroupModel;
     private $timelineGroupFilterModel;
@@ -80,7 +82,6 @@ class TimelineScheduler
         $skippedTasks = 0;
         $capacity = $this->maxTasksPerDay($settings);
         $dayPositions = array_fill(1, self::WEEK_DAYS, 0);
-        $groupPositions = array_fill(1, self::WEEK_DAYS, array());
         $placements = array();
         $schedules = array();
 
@@ -96,21 +97,32 @@ class TimelineScheduler
 
         $placements = $this->balanceGroups($schedules, $capacity, $skippedTasks, $dayPositions, $weekStart);
 
+        // day_position drives the display order inside a cell, so assign it by
+        // the display rules (highest priority first) instead of placement order.
+        $dayBuckets = array();
         foreach ($placements as $placement) {
-            $group = $placement['group'];
-            $day = $placement['day'];
-            $groupId = (int) $group['id'];
-            $groupPositions[$day][$groupId] = isset($groupPositions[$day][$groupId])
-                ? $groupPositions[$day][$groupId] + 1
-                : 1;
-            $items[] = $this->snapshotItem(
-                $userId,
-                $group,
-                $placement['task'],
-                $weekStart,
-                $day - 1,
-                $groupPositions[$day][$groupId] - 1
-            );
+            $day = (int) $placement['day'];
+            $groupId = (int) $placement['group']['id'];
+            $dayBuckets[$day][$groupId][] = $placement;
+        }
+        ksort($dayBuckets, SORT_NUMERIC);
+
+        foreach ($dayBuckets as $day => $byGroup) {
+            foreach ($byGroup as $dayPlacements) {
+                usort($dayPlacements, function ($left, $right) {
+                    return $this->compareDisplayOrder($left['task'], $right['task']);
+                });
+                foreach ($dayPlacements as $position => $placement) {
+                    $items[] = $this->snapshotItem(
+                        $userId,
+                        $placement['group'],
+                        $placement['task'],
+                        $weekStart,
+                        $day - 1,
+                        $position
+                    );
+                }
+            }
         }
 
         $this->timelineSnapshotModel->save($userId, $items);
@@ -127,6 +139,7 @@ class TimelineScheduler
         $merged = $this->mergeGroupPlans($initialPlans);
         $placements = $this->assignMergedPlans($merged, $skippedTasks);
         $placements = $this->fineTuneThreshold($placements, $maxTasks, $skippedTasks);
+        $placements = $this->uniformizeSubtaskOrder($placements);
 
         $dayPositions = array_fill(1, self::WEEK_DAYS, 0);
         foreach ($placements as $placement) {
@@ -145,15 +158,16 @@ class TimelineScheduler
                 return (int) ($task['priority'] ?? 0);
             }, $tasks));
 
-            foreach ($tasks as $position => $task) {
+            foreach ($tasks as $task) {
                 $plans[] = array(
                     'schedule_index' => (int) $scheduleIndex,
                     'group' => $schedule['group'],
                     'task' => $task,
-                    'initial_day' => $position % self::WEEK_DAYS + 1,
                     'priority' => (int) ($task['priority'] ?? 0),
                     'date_creation' => (int) ($task['date_creation'] ?? 0),
                     'task_id' => (int) $task['id'],
+                    'subtask_id' => (int) ($task['subtask_id'] ?? 0),
+                    'subtask_index' => (int) ($task['subtask_index'] ?? -1),
                     'is_top_priority' => (int) ($task['priority'] ?? 0) === $maxPriority && $maxPriority > 0,
                     'minimum_day' => $this->minimumScheduledDay($task, $weekStart),
                 );
@@ -179,7 +193,10 @@ class TimelineScheduler
                 if ($leftAge !== $rightAge) {
                     return $leftAge - $rightAge;
                 }
-                return (int) $left['id'] - (int) $right['id'];
+                if ((int) $left['id'] !== (int) $right['id']) {
+                    return (int) $left['id'] - (int) $right['id'];
+                }
+                return (int) ($left['subtask_index'] ?? -1) - (int) ($right['subtask_index'] ?? -1);
             });
             foreach ($bucket as $task) {
                 $ordered[] = $task;
@@ -200,6 +217,12 @@ class TimelineScheduler
             if ($left['task_id'] !== $right['task_id']) {
                 return $left['task_id'] - $right['task_id'];
             }
+            if ($left['subtask_index'] !== $right['subtask_index']) {
+                return $left['subtask_index'] - $right['subtask_index'];
+            }
+            if ($left['subtask_id'] !== $right['subtask_id']) {
+                return $left['subtask_id'] - $right['subtask_id'];
+            }
             return $left['schedule_index'] - $right['schedule_index'];
         });
         return $plans;
@@ -212,13 +235,37 @@ class TimelineScheduler
         $dayGroupCounts = array_fill(1, self::WEEK_DAYS, array());
         $dayTopPriorityGroups = array_fill(1, self::WEEK_DAYS, array());
 
+        $priorities = array();
+        foreach ($merged as $candidate) {
+            $priorities[] = (int) $candidate['priority'];
+        }
+        $maxPriority = empty($priorities) ? 0 : max($priorities);
+        $minPriority = empty($priorities) ? 0 : min($priorities);
+        $prioritySpread = $maxPriority > $minPriority;
+
         foreach ($merged as $candidate) {
             $bestDay = 1;
             $bestScore = null;
             $groupId = (int) $candidate['group']['id'];
+            $minimumDay = (int) $candidate['minimum_day'];
+            $slack = $prioritySpread && (int) $candidate['priority'] === $maxPriority
+                ? self::PRIORITY_DAY_SLACK
+                : 0;
+
+            if ($slack > 0) {
+                $minCount = null;
+                foreach ($dayCounts as $day => $count) {
+                    if ($day < $minimumDay) {
+                        continue;
+                    }
+                    if ($minCount === null || $count < $minCount) {
+                        $minCount = $count;
+                    }
+                }
+            }
 
             foreach ($dayCounts as $day => $count) {
-                if ($day < (int) $candidate['minimum_day']) {
+                if ($day < $minimumDay) {
                     continue;
                 }
                 $otherTopPriority = false;
@@ -231,13 +278,20 @@ class TimelineScheduler
                     }
                 }
                 $groupCount = isset($dayGroupCounts[$day][$groupId]) ? $dayGroupCounts[$day][$groupId] : 0;
-                $score = array(
-                    $count,
-                    $otherTopPriority ? 1 : 0,
-                    $groupCount,
-                    abs($candidate['initial_day'] - $day),
-                    $day,
-                );
+                if ($slack > 0) {
+                    // High priority gathers at the start of the week: take the
+                    // earliest day that is at most $slack tasks heavier than the
+                    // lightest one, so it is not spread out like the rest.
+                    $beyondSlack = $count > $minCount + $slack ? 1 : 0;
+                    $score = array($beyondSlack, $otherTopPriority ? 1 : 0, $day, $count, $groupCount);
+                } else {
+                    $score = array(
+                        $count,
+                        $otherTopPriority ? 1 : 0,
+                        $groupCount,
+                        $day,
+                    );
+                }
                 if ($bestScore === null || $score < $bestScore) {
                     $bestDay = (int) $day;
                     $bestScore = $score;
@@ -255,7 +309,7 @@ class TimelineScheduler
                 'group' => $candidate['group'],
                 'task' => $candidate['task'],
                 'day' => $bestDay,
-                'minimum_day' => (int) $candidate['minimum_day'],
+                'minimum_day' => $minimumDay,
             );
         }
 
@@ -340,6 +394,47 @@ class TimelineScheduler
             }
         }
         return 0;
+    }
+
+    /**
+     * Keep every task's subtasks in order without unbalancing the workload.
+     *
+     * A subtask n-1 has to be done before subtask n, so the scheduled days of
+     * one task's subtasks must be non-decreasing in subtask order. Rather than
+     * forcing each next subtask onto a later day (which makes the chain pile up
+     * on Friday once it reaches the end of the week), the days already chosen
+     * by the balancer are only re-ordered: the same set of days stays filled,
+     * so the daily counts - and therefore the workload - are unchanged, but the
+     * earliest day is given to the first subtask, the next to the second, and
+     * so on.
+     */
+    private function uniformizeSubtaskOrder(array $placements)
+    {
+        $chains = array();
+        foreach ($placements as $index => $placement) {
+            $subtaskIndex = (int) ($placement['task']['subtask_index'] ?? -1);
+            if ($subtaskIndex < 0) {
+                continue;
+            }
+            $key = (int) $placement['group']['id'].':'.(int) $placement['task']['id'];
+            $chains[$key][$subtaskIndex] = $index;
+        }
+
+        foreach ($chains as $chain) {
+            ksort($chain, SORT_NUMERIC);
+            $days = array();
+            foreach ($chain as $placementIndex) {
+                $days[] = (int) $placements[$placementIndex]['day'];
+            }
+            sort($days, SORT_NUMERIC);
+            $dayIndex = 0;
+            foreach ($chain as $placementIndex) {
+                $placements[$placementIndex]['day'] = $days[$dayIndex];
+                $dayIndex++;
+            }
+        }
+
+        return array_values($placements);
     }
 
     private function isEligibleForWeek(array $task, $weekStart)
@@ -466,6 +561,16 @@ class TimelineScheduler
             }
         }
 
+        $subtaskIds = array_values(array_unique(array_filter(array_map(function ($snapshot) {
+            return (int) ($snapshot['subtask_id'] ?? 0);
+        }, $snapshots))));
+        $liveSubtasks = array();
+        if (! empty($subtaskIds)) {
+            foreach ($this->db->table(SubtaskModel::TABLE)->in('id', $subtaskIds)->findAll() as $subtask) {
+                $liveSubtasks[(int) $subtask['id']] = $subtask;
+            }
+        }
+
         $excludedColumnIds = array();
         foreach ($groups as $group) {
             foreach ($group['filters'] ?? array() as $filter) {
@@ -483,6 +588,19 @@ class TimelineScheduler
                 $snapshots[$index]['task_status'] = 'removed';
                 $snapshots[$index]['status_reason'] = t('Task removed');
                 continue;
+            }
+            $subtaskId = (int) ($snapshot['subtask_id'] ?? 0);
+            if ($subtaskId > 0) {
+                if (! isset($liveSubtasks[$subtaskId]) || (int) $liveSubtasks[$subtaskId]['task_id'] !== $taskId) {
+                    $snapshots[$index]['task_status'] = 'removed';
+                    $snapshots[$index]['status_reason'] = t('Subtask removed');
+                    continue;
+                }
+                if ((int) $liveSubtasks[$subtaskId]['status'] === SubtaskModel::STATUS_DONE) {
+                    $snapshots[$index]['task_status'] = 'disabled';
+                    $snapshots[$index]['status_reason'] = t('Subtask closed');
+                    continue;
+                }
             }
             if (! $this->isEligibleForWeek($liveTasks[$taskId], (int) $weekStart)) {
                 $snapshots[$index]['task_status'] = 'disabled';
@@ -555,27 +673,64 @@ class TimelineScheduler
                 return $leftAge - $rightAge;
             }
 
-            return (int) $right['id'] - (int) $left['id'];
+            if ((int) $left['id'] !== (int) $right['id']) {
+                return (int) $right['id'] - (int) $left['id'];
+            }
+            return (int) ($left['subtask_index'] ?? -1) - (int) ($right['subtask_index'] ?? -1);
         });
         return $tasks;
+    }
+
+    /**
+     * Order used to lay out the tasks of one cell, highest priority first.
+     *
+     * Matches the documented display rules: bigger numeric priority first,
+     * then older tasks, then lower task id, with subtasks kept in order.
+     */
+    private function compareDisplayOrder(array $left, array $right)
+    {
+        $leftPriority = (int) ($left['priority'] ?? 0);
+        $rightPriority = (int) ($right['priority'] ?? 0);
+        if ($leftPriority !== $rightPriority) {
+            return $rightPriority - $leftPriority;
+        }
+
+        $leftAge = (int) ($left['date_creation'] ?? 0);
+        $rightAge = (int) ($right['date_creation'] ?? 0);
+        if ($leftAge !== $rightAge) {
+            return $leftAge - $rightAge;
+        }
+
+        if ((int) $left['id'] !== (int) $right['id']) {
+            return (int) $left['id'] - (int) $right['id'];
+        }
+
+        return (int) ($left['subtask_index'] ?? -1) - (int) ($right['subtask_index'] ?? -1);
     }
 
     private function snapshotItem($userId, array $group, array $task, $weekStart, $day, $dayPosition)
     {
         $project = $this->projectModel->getById($task['project_id']);
         $column = $this->columnModel->getById($task['column_id']);
+        $subtaskId = (int) ($task['subtask_id'] ?? 0);
+        $taskTitle = (string) $task['title'];
+        if ($subtaskId > 0) {
+            $taskTitle .= ':'.(string) ($task['subtask_title'] ?? '');
+        }
 
         return array(
             'user_id' => $userId,
             'group_id' => $group['id'],
             'week_start' => $weekStart,
             'task_id' => $task['id'],
+            'subtask_id' => $subtaskId > 0 ? $subtaskId : null,
             'scheduled_day' => $day + 1,
             'day_position' => $dayPosition,
-            'task_title' => (string) $task['title'],
+            'task_title' => $taskTitle,
             'project_name' => (string) ($project ? $project['name'] : ''),
             'column_name' => $column ? (string) $column['title'] : null,
             'color_id' => isset($task['color_id']) ? $task['color_id'] : null,
+            'priority' => (int) ($task['priority'] ?? 0),
             'tag_names' => $task['tag_names'] ?? null,
             'time_estimated' => max(0, (float) ($task['time_estimated'] ?? 0)),
             'task_status' => 'active',

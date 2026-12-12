@@ -4,7 +4,7 @@ namespace Kanboard\Plugin\WeeklyTimeline\Schema;
 
 use PDO;
 
-const VERSION = 8;
+const VERSION = 10;
 
 function version_1(PDO $pdo)
 {
@@ -130,4 +130,18 @@ function version_7(PDO $pdo)
 function version_8(PDO $pdo)
 {
     $pdo->exec('ALTER TABLE weekly_timeline_settings DROP COLUMN IF EXISTS show_week');
+}
+
+function version_9(PDO $pdo)
+{
+    $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD COLUMN IF NOT EXISTS subtask_id INTEGER DEFAULT NULL');
+    $pdo->exec('ALTER TABLE weekly_timeline_snapshots DROP CONSTRAINT IF EXISTS weekly_timeline_snapshots_unique');
+    $pdo->exec('ALTER TABLE weekly_timeline_snapshots DROP CONSTRAINT IF EXISTS weekly_timeline_snapshots_user_group_id_task_id_key');
+    $pdo->exec('DROP INDEX IF EXISTS weekly_timeline_snapshots_unique');
+    $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS weekly_timeline_snapshots_unique ON weekly_timeline_snapshots(user_id, group_id, week_start, task_id, subtask_id)');
+}
+
+function version_10(PDO $pdo)
+{
+    $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0');
 }

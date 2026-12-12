@@ -4,6 +4,7 @@ namespace Kanboard\Plugin\WeeklyTimeline;
 
 use Pimple\Container;
 use Kanboard\Model\ProjectModel;
+use Kanboard\Model\SubtaskModel;
 use Kanboard\Model\TaskModel;
 
 class TaskFinder
@@ -223,6 +224,88 @@ class TaskFinder
             $tags = isset($taskTags[(int) $task['id']]) ? $taskTags[(int) $task['id']] : array();
             $tasks[$index]['tag_names'] = implode(', ', array_column($tags, 'name'));
         }
-        return $tasks;
+        return $this->expandSubtasks($tasks);
+    }
+
+    /**
+     * Split every matched task into one planning entry per open subtask.
+     *
+     * A task that owns at least one open subtask is no longer planned as a
+     * single item: each open subtask is planned on its own so the weekly
+     * timeline shows "<task>:<subtask>" and the subtasks consume capacity
+     * independently. A task whose subtasks are all done (or that has no
+     * subtasks at all) keeps its single task entry.
+     *
+     * Every subtask entry carries its position (subtask_index) so the
+     * scheduler can keep the sequence ordered: subtask n cannot be planned
+     * before subtask n-1, because subtask n-1 has to be done first.
+     */
+    private function expandSubtasks(array $tasks)
+    {
+        if (empty($tasks)) {
+            return array();
+        }
+
+        $taskIds = array();
+        foreach ($tasks as $task) {
+            $taskIds[] = (int) $task['id'];
+        }
+        $subtasksByTask = $this->getSubtasksByTaskIds($taskIds);
+
+        $expanded = array();
+        foreach ($tasks as $task) {
+            $taskId = (int) $task['id'];
+            $openSubtasks = array();
+            foreach (isset($subtasksByTask[$taskId]) ? $subtasksByTask[$taskId] : array() as $subtask) {
+                if ((int) $subtask['status'] === SubtaskModel::STATUS_DONE) {
+                    continue;
+                }
+                $openSubtasks[] = $subtask;
+            }
+
+            if (empty($openSubtasks)) {
+                $task['subtask_id'] = null;
+                $task['subtask_title'] = null;
+                $task['subtask_index'] = -1;
+                $expanded[] = $task;
+                continue;
+            }
+
+            $subtaskIndex = 0;
+            foreach ($openSubtasks as $subtask) {
+                $entry = $task;
+                $entry['subtask_id'] = (int) $subtask['id'];
+                $entry['subtask_title'] = (string) $subtask['title'];
+                $entry['subtask_index'] = $subtaskIndex;
+                if ((float) ($subtask['time_estimated'] ?? 0) > 0) {
+                    $entry['time_estimated'] = (float) $subtask['time_estimated'];
+                }
+                $expanded[] = $entry;
+                $subtaskIndex++;
+            }
+        }
+
+        return $expanded;
+    }
+
+    private function getSubtasksByTaskIds(array $taskIds)
+    {
+        $taskIds = array_values(array_unique(array_filter(array_map('intval', $taskIds))));
+        if (empty($taskIds)) {
+            return array();
+        }
+
+        $rows = $this->db->table(SubtaskModel::TABLE)
+            ->columns('id', 'task_id', 'title', 'status', 'time_estimated', 'position')
+            ->in('task_id', $taskIds)
+            ->asc('position')
+            ->asc('id')
+            ->findAll();
+
+        $grouped = array();
+        foreach ($rows as $row) {
+            $grouped[(int) $row['task_id']][] = $row;
+        }
+        return $grouped;
     }
 }

@@ -36,6 +36,8 @@ class SchedulerTest extends Base
         \Kanboard\Plugin\WeeklyTimeline\Schema\version_6($this->container['db']->getConnection());
         \Kanboard\Plugin\WeeklyTimeline\Schema\version_7($this->container['db']->getConnection());
         \Kanboard\Plugin\WeeklyTimeline\Schema\version_8($this->container['db']->getConnection());
+        \Kanboard\Plugin\WeeklyTimeline\Schema\version_9($this->container['db']->getConnection());
+        \Kanboard\Plugin\WeeklyTimeline\Schema\version_10($this->container['db']->getConnection());
 
         $this->container['timelineGroupModel'] = function ($container) {
             return new TimelineGroupModel($container);
@@ -389,6 +391,301 @@ class SchedulerTest extends Base
         $this->assertArrayNotHasKey($taskIds[0], $refreshedTasks);
     }
 
+    public function testTaskWithSubtasksIsPlannedOncePerOpenSubtask()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 2);
+        $this->createSubtasks($taskIds[0], array(
+            array('title' => 'Sub A', 'status' => 0, 'position' => 0),
+            array('title' => 'Sub B', 'status' => 1, 'position' => 1),
+        ));
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+
+        $this->assertCount(3, $this->scheduledRows($result));
+        $this->assertSame(
+            array('Task 1:Sub A', 'Task 1:Sub B'),
+            $this->titlesForTask($result, $taskIds[0])
+        );
+        $subtaskIds = array_map(function ($row) {
+            return (int) $row['subtask_id'];
+        }, $this->rowsForTask($result, $taskIds[0]));
+        sort($subtaskIds);
+        $this->assertSame(array(1, 2), $subtaskIds);
+
+        $plainRows = $this->rowsForTask($result, $taskIds[1]);
+        $this->assertCount(1, $plainRows);
+        $this->assertSame('Task 2', $plainRows[0]['task_title']);
+        $this->assertNull($plainRows[0]['subtask_id']);
+    }
+
+    public function testDoneSubtasksAreSkippedAndAllDoneFallsBackToTheTask()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 2);
+        $this->createSubtasks($taskIds[0], array(
+            array('title' => 'Finished', 'status' => 2, 'position' => 0),
+            array('title' => 'Open', 'status' => 0, 'position' => 1),
+        ));
+        $this->createSubtasks($taskIds[1], array(
+            array('title' => 'All done', 'status' => 2, 'position' => 0),
+        ));
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+
+        $this->assertSame(array('Task 1:Open'), $this->titlesForTask($result, $taskIds[0]));
+        $this->assertSame(array('Task 2'), $this->titlesForTask($result, $taskIds[1]));
+    }
+
+    public function testClosedSubtaskIsDisabledThenRemovedAfterRefresh()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 1);
+        $subtaskIds = $this->createSubtasks($taskIds[0], array(
+            array('title' => 'Sub', 'status' => 0, 'position' => 0),
+        ));
+        $this->scheduler()->build($userId, $weekStart, true);
+
+        $this->container['db']->table('subtasks')->eq('id', $subtaskIds[0])->update(array('status' => 2));
+        $disabled = $this->scheduler()->build($userId, $weekStart, false);
+        $disabledRow = $this->rowsForTask($disabled, $taskIds[0]);
+        $this->assertCount(1, $disabledRow);
+        $this->assertSame('disabled', $disabledRow[0]['task_status']);
+        $this->assertSame('Subtask closed', $disabledRow[0]['status_reason']);
+
+        $refreshed = $this->scheduler()->build($userId, $weekStart, true);
+        $refreshedRow = $this->rowsForTask($refreshed, $taskIds[0]);
+        $this->assertCount(1, $refreshedRow);
+        $this->assertSame('Task 1', $refreshedRow[0]['task_title']);
+        $this->assertNull($refreshedRow[0]['subtask_id']);
+    }
+
+    public function testDeletedSubtaskIsRemovedFromThePlan()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 1);
+        $subtaskIds = $this->createSubtasks($taskIds[0], array(
+            array('title' => 'Sub', 'status' => 0, 'position' => 0),
+        ));
+        $this->scheduler()->build($userId, $weekStart, true);
+
+        $this->container['db']->table('subtasks')->eq('id', $subtaskIds[0])->remove();
+        $result = $this->scheduler()->build($userId, $weekStart, false);
+        $rows = $this->rowsForTask($result, $taskIds[0]);
+        $this->assertCount(1, $rows);
+        $this->assertSame('removed', $rows[0]['task_status']);
+        $this->assertSame('Subtask removed', $rows[0]['status_reason']);
+    }
+
+    public function testSubtasksArePlannedInSequence()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 1);
+        $this->createSubtasks($taskIds[0], array(
+            array('title' => 'Step 1', 'status' => 0, 'position' => 0),
+            array('title' => 'Step 2', 'status' => 0, 'position' => 1),
+            array('title' => 'Step 3', 'status' => 0, 'position' => 2),
+            array('title' => 'Step 4', 'status' => 0, 'position' => 3),
+        ));
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+        $days = $this->subtaskDaysForTask($result, $taskIds[0]);
+
+        $this->assertCount(4, $days);
+        for ($index = 1; $index < count($days); $index++) {
+            $this->assertGreaterThanOrEqual(
+                $days[$index - 1],
+                $days[$index],
+                'Subtask '.$index.' must not be planned before subtask '.($index - 1)
+            );
+        }
+    }
+
+    public function testSubtaskSequenceIsPreservedWhenThresholdMovesTasks()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 1);
+        $this->createSubtasks($taskIds[0], array(
+            array('title' => 'Step 1', 'status' => 0, 'position' => 0),
+            array('title' => 'Step 2', 'status' => 0, 'position' => 1),
+            array('title' => 'Step 3', 'status' => 0, 'position' => 2),
+        ));
+        $this->timelineSettings()->save($userId, array(
+            'hours_per_day' => 8,
+            'min_time_per_task' => 4,
+            'week_start' => $weekStart,
+        ));
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+        $days = $this->subtaskDaysForTask($result, $taskIds[0]);
+
+        $this->assertNotEmpty($days);
+        for ($index = 1; $index < count($days); $index++) {
+            $this->assertGreaterThanOrEqual($days[$index - 1], $days[$index]);
+        }
+    }
+
+    public function testSubtaskChainIsSpreadEvenlyAcrossTheWeek()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 3);
+        $subtasks = array();
+        for ($index = 0; $index < 7; $index++) {
+            $subtasks[] = array('title' => 'Step '.($index + 1), 'status' => 0, 'position' => $index);
+        }
+        $this->createSubtasks($taskIds[0], $subtasks);
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+        $rows = $this->scheduledRows($result);
+        $this->assertCount(9, $rows);
+
+        $counts = array(1 => 0, 2 => 0, 3 => 0, 4 => 0, 5 => 0);
+        foreach ($rows as $row) {
+            $counts[(int) $row['scheduled_day']]++;
+        }
+        $this->assertLessThanOrEqual(1, max($counts) - min($counts), 'Days should stay balanced: '.json_encode($counts));
+
+        $days = $this->subtaskDaysForTask($result, $taskIds[0]);
+        $this->assertCount(7, $days);
+        for ($index = 1; $index < count($days); $index++) {
+            $this->assertGreaterThanOrEqual($days[$index - 1], $days[$index]);
+        }
+    }
+
+    public function testHigherPriorityWorkIsPlannedEarlier()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 2);
+        // Equal creation dates so the priority is what decides the order.
+        $this->container['db']->table('tasks')->eq('id', $taskIds[0])->update(array('priority' => 0, 'date_creation' => 5000));
+        $this->container['db']->table('tasks')->eq('id', $taskIds[1])->update(array('priority' => 3, 'date_creation' => 5000));
+        $this->createSubtasks($taskIds[1], array(
+            array('title' => 'Step 1', 'status' => 0, 'position' => 0),
+            array('title' => 'Step 2', 'status' => 0, 'position' => 1),
+            array('title' => 'Step 3', 'status' => 0, 'position' => 2),
+            array('title' => 'Step 4', 'status' => 0, 'position' => 3),
+        ));
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+
+        $highDays = $this->subtaskDaysForTask($result, $taskIds[1]);
+        $this->assertCount(4, $highDays);
+        for ($index = 1; $index < count($highDays); $index++) {
+            $this->assertGreaterThanOrEqual($highDays[$index - 1], $highDays[$index]);
+        }
+
+        $lowRows = $this->rowsForTask($result, $taskIds[0]);
+        $this->assertCount(1, $lowRows);
+        $lowDay = (int) $lowRows[0]['scheduled_day'];
+
+        $this->assertLessThan($lowDay, min($highDays), 'High-priority work should start before the low-priority task');
+        $this->assertLessThanOrEqual($lowDay, max($highDays), 'High-priority work should not finish after the low-priority task');
+    }
+
+    public function testSnapshotStoresTaskAndSubtaskPriority()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 2);
+        $this->container['db']->table('tasks')->eq('id', $taskIds[0])->update(array('priority' => 3));
+        $this->container['db']->table('tasks')->eq('id', $taskIds[1])->update(array('priority' => 1));
+        $this->createSubtasks($taskIds[0], array(
+            array('title' => 'Sub', 'status' => 0, 'position' => 0),
+        ));
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+
+        $highRows = $this->rowsForTask($result, $taskIds[0]);
+        $this->assertCount(1, $highRows);
+        $this->assertSame('Task 1:Sub', $highRows[0]['task_title']);
+        $this->assertSame(3, (int) $highRows[0]['priority']);
+
+        $lowRows = $this->rowsForTask($result, $taskIds[1]);
+        $this->assertCount(1, $lowRows);
+        $this->assertSame(1, (int) $lowRows[0]['priority']);
+    }
+
+    public function testTasksInACellAreOrderedByPriorityDescending()
+    {
+        $userId = 1;
+        $weekStart = $this->scheduler()->getWeekStart();
+        $groupModel = new TimelineGroupModel($this->container);
+        $projectId = $this->createProjects($userId, 1)[0];
+        $groupModel->save($userId, array(
+            array('name' => 'Group', 'hours_per_day' => 8, 'filters' => array(array('project_id' => $projectId))),
+        ));
+        $taskIds = $this->createTasks($userId, $projectId, 4);
+        $priorities = array(0, 1, 3, 2);
+        foreach ($taskIds as $index => $taskId) {
+            $this->container['db']->table('tasks')->eq('id', $taskId)->update(array(
+                'priority' => $priorities[$index],
+                'date_creation' => 5000 + $index,
+                'date_started' => $weekStart + 4 * 86400,
+            ));
+        }
+
+        $result = $this->scheduler()->build($userId, $weekStart, true);
+
+        $this->assertCount(4, $result['days'][5]);
+        $ordered = array_map(function ($row) {
+            return (int) $row['priority'];
+        }, $result['days'][5]);
+        $this->assertSame(array(3, 2, 1, 0), $ordered, 'Within one cell the highest priority must come first');
+    }
+
     private function scheduledTasks(array $result)
     {
         $tasks = array();
@@ -396,6 +693,61 @@ class SchedulerTest extends Base
             $tasks[(int) $task['task_id']] = $task;
         }
         return $tasks;
+    }
+
+    private function scheduledRows(array $result)
+    {
+        return array_merge(
+            $result['days'][1],
+            $result['days'][2],
+            $result['days'][3],
+            $result['days'][4],
+            $result['days'][5]
+        );
+    }
+
+    private function rowsForTask(array $result, $taskId)
+    {
+        return array_values(array_filter($this->scheduledRows($result), function ($row) use ($taskId) {
+            return (int) $row['task_id'] === (int) $taskId;
+        }));
+    }
+
+    private function titlesForTask(array $result, $taskId)
+    {
+        $titles = array_map(function ($row) {
+            return $row['task_title'];
+        }, $this->rowsForTask($result, $taskId));
+        sort($titles);
+        return $titles;
+    }
+
+    private function subtaskDaysForTask(array $result, $taskId)
+    {
+        $rows = $this->rowsForTask($result, $taskId);
+        usort($rows, function ($left, $right) {
+            return (int) $left['subtask_id'] - (int) $right['subtask_id'];
+        });
+        return array_map(function ($row) {
+            return (int) $row['scheduled_day'];
+        }, $rows);
+    }
+
+    private function createSubtasks($taskId, array $subtasks)
+    {
+        $subtaskIds = array();
+        foreach ($subtasks as $subtask) {
+            $subtaskIds[] = $this->container['db']->table('subtasks')->insert(array(
+                'title' => $subtask['title'],
+                'status' => isset($subtask['status']) ? (int) $subtask['status'] : 0,
+                'time_estimated' => 0,
+                'time_spent' => 0,
+                'task_id' => (int) $taskId,
+                'user_id' => 1,
+                'position' => isset($subtask['position']) ? (int) $subtask['position'] : 0,
+            ));
+        }
+        return $subtaskIds;
     }
 
     public function testSavesMultipleProjectAlternativesAndSeparatesGroups()

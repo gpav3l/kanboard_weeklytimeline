@@ -4,7 +4,7 @@ namespace Kanboard\Plugin\WeeklyTimeline\Schema;
 
 use PDO;
 
-const VERSION = 8;
+const VERSION = 10;
 
 function version_1(PDO $pdo)
 {
@@ -210,5 +210,82 @@ function version_8(PDO $pdo)
     $columns = $pdo->query('PRAGMA table_info(weekly_timeline_settings)')->fetchAll(PDO::FETCH_COLUMN, 1);
     if (in_array('show_week', $columns, true)) {
         $pdo->exec('ALTER TABLE weekly_timeline_settings DROP COLUMN show_week');
+    }
+}
+
+function version_9(PDO $pdo)
+{
+    $columns = $pdo->query('PRAGMA table_info(weekly_timeline_snapshots)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (in_array('subtask_id', $columns, true)) {
+        return;
+    }
+
+    $indexes = $pdo->query("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'weekly_timeline_snapshots' AND sql IS NOT NULL")->fetchAll(PDO::FETCH_COLUMN);
+    $indexes = array_filter($indexes, function ($index) {
+        return stripos($index, 'weekly_timeline_snapshots_user_week_idx') === false
+            && stripos($index, 'weekly_timeline_snapshots_task_idx') === false;
+    });
+
+    $columns = array();
+    foreach ($pdo->query('PRAGMA table_info(weekly_timeline_snapshots)')->fetchAll(PDO::FETCH_ASSOC) as $column) {
+        $columns[] = $column['name'];
+    }
+    $columnListWithoutId = implode(', ', array_map(function ($column) use ($pdo) {
+        return '"'.str_replace('"', '""', $column).'"';
+    }, array_diff($columns, array('id'))));
+
+    $startedTransaction = $pdo->inTransaction();
+    if (! $startedTransaction) {
+        $pdo->exec('BEGIN IMMEDIATE');
+    }
+    try {
+        $pdo->exec('DROP INDEX IF EXISTS weekly_timeline_snapshots_user_week_idx');
+        $pdo->exec('DROP INDEX IF EXISTS weekly_timeline_snapshots_task_idx');
+        $pdo->exec('CREATE TABLE weekly_timeline_snapshots_migrated (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            group_id INTEGER NOT NULL,
+            week_start INTEGER NOT NULL,
+            task_id INTEGER NOT NULL,
+            subtask_id INTEGER DEFAULT NULL,
+            scheduled_day INTEGER NOT NULL,
+            day_position INTEGER NOT NULL,
+            task_title TEXT NOT NULL,
+            project_name TEXT NOT NULL,
+            column_name TEXT DEFAULT NULL,
+            color_id TEXT DEFAULT NULL,
+            tag_names TEXT DEFAULT NULL,
+            time_estimated NUMERIC DEFAULT 0,
+            task_status TEXT NOT NULL DEFAULT \'active\',
+            UNIQUE(user_id, group_id, week_start, task_id, subtask_id),
+            FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE,
+            FOREIGN KEY(group_id) REFERENCES weekly_timeline_groups(id) ON DELETE CASCADE,
+            FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
+        )');
+        $pdo->exec('INSERT INTO weekly_timeline_snapshots_migrated ('.$columnListWithoutId.')
+            SELECT '.$columnListWithoutId.' FROM weekly_timeline_snapshots');
+        $pdo->exec('DROP TABLE weekly_timeline_snapshots');
+        $pdo->exec('ALTER TABLE weekly_timeline_snapshots_migrated RENAME TO weekly_timeline_snapshots');
+        $pdo->exec('CREATE INDEX weekly_timeline_snapshots_user_week_idx ON weekly_timeline_snapshots(user_id, week_start, scheduled_day, day_position)');
+        $pdo->exec('CREATE INDEX weekly_timeline_snapshots_task_idx ON weekly_timeline_snapshots(task_id)');
+        foreach ($indexes as $index) {
+            $pdo->exec($index);
+        }
+        if (! $startedTransaction) {
+            $pdo->exec('COMMIT');
+        }
+    } catch (\Exception $e) {
+        if (! $startedTransaction) {
+            $pdo->exec('ROLLBACK');
+        }
+        throw $e;
+    }
+}
+
+function version_10(PDO $pdo)
+{
+    $columns = $pdo->query('PRAGMA table_info(weekly_timeline_snapshots)')->fetchAll(PDO::FETCH_COLUMN, 1);
+    if (! in_array('priority', $columns, true)) {
+        $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD COLUMN priority INTEGER NOT NULL DEFAULT 0');
     }
 }

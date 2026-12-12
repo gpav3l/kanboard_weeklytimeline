@@ -5,7 +5,7 @@ namespace Kanboard\Plugin\WeeklyTimeline\Schema;
 use PDO;
 use PDOException;
 
-const VERSION = 8;
+const VERSION = 10;
 
 function version_1(PDO $pdo)
 {
@@ -160,6 +160,36 @@ function version_8(PDO $pdo)
         $pdo->exec('ALTER TABLE weekly_timeline_settings DROP COLUMN show_week');
     } catch (PDOException $e) {
         if (strpos($e->getMessage(), 'does not exist') === false) {
+            throw $e;
+        }
+    }
+}
+
+function version_9(PDO $pdo)
+{
+    try {
+        $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD subtask_id INT NULL');
+    } catch (PDOException $e) {
+        if (strpos($e->getMessage(), 'already exists') === false && strpos($e->getMessage(), 'duplicate') === false) {
+            throw $e;
+        }
+    }
+    try {
+        $pdo->exec('ALTER TABLE weekly_timeline_snapshots DROP CONSTRAINT weekly_timeline_snapshots_unique');
+    } catch (PDOException $e) {
+        if (strpos($e->getMessage(), 'does not exist') === false) {
+            throw $e;
+        }
+    }
+    $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD CONSTRAINT weekly_timeline_snapshots_unique UNIQUE(user_id, group_id, week_start, task_id, subtask_id)');
+}
+
+function version_10(PDO $pdo)
+{
+    try {
+        $pdo->exec('ALTER TABLE weekly_timeline_snapshots ADD priority INT NOT NULL DEFAULT 0');
+    } catch (PDOException $e) {
+        if (strpos($e->getMessage(), 'already exists') === false && strpos($e->getMessage(), 'duplicate') === false) {
             throw $e;
         }
     }
