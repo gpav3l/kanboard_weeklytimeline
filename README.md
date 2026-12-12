@@ -112,11 +112,12 @@ The view defaults to a Monday–Friday week view. Each cell shows daily capacity
 per task, task links, project/column context, and any disabled/removed reason.
 Disabled items are visually muted and struck through until the next refresh.
 
-Every task and subtask carries a colour-coded priority badge using Kanboard's
-four-level priority scale: **P0** (lowest), **P1**, **P2** and **P3** (highest).
-The badge colours run from grey for P0 to red for P3, and hovering it shows the
-level name. A subtask shows the priority of its parent task. A small legend next
-to the timeline summary repeats the scale so the levels can be read at a glance.
+Every task and subtask shows its priority through the colour of the entry's left
+border, using Kanboard's four-level priority scale: **P0** (lowest, grey),
+**P1** (blue), **P2** (yellow) and **P3** (highest, red). Hovering an entry shows
+the level name, and a subtask uses the priority of its parent task. A small
+legend next to the timeline summary repeats the colours so the levels can be read
+at a glance.
 
 Inside a cell the entries are ordered highest priority first (**P3** down to
 **P0**), then older tasks before newer ones when the priority is equal, with

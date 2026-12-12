@@ -7,6 +7,11 @@
 .timeline-task-disabled, .timeline-task-removed { opacity:.5; filter:grayscale(1); cursor:not-allowed; text-decoration:line-through; border-left-color:#9aa3ae; }
 .timeline-task-disabled .timeline-color, .timeline-task-removed .timeline-color { filter:grayscale(1); }
 .timeline-color { display:inline-block; width:8px; height:8px; margin-right:4px; }
+.timeline-task-priority-0 { border-left-color:#94a3b8; }
+.timeline-task-priority-1 { border-left-color:#3b82f6; }
+.timeline-task-priority-2 { border-left-color:#eab308; }
+.timeline-task-priority-3 { border-left-color:#dc2626; }
+.timeline-task-priority-other { border-left-color:#6b7280; }
 .timeline-group { border:1px solid #d5d9de; padding:12px; margin-bottom:12px; min-width:0; }
 .timeline-group label { display:block; margin-top:8px; }
 .timeline-group input { display:block; width:100%; max-width:520px; }
@@ -21,11 +26,10 @@
 .timeline-config-table .timeline-row-actions { min-width:0; white-space:nowrap; text-align:center; }
 .timeline-workload { display:block; margin-top:4px; font-size:12px; font-weight:600; color:#5a6675; }
 
-.timeline-priority { display:inline-block; min-width:22px; padding:0 4px; margin-right:4px; border-radius:3px; font-size:11px; font-weight:700; line-height:16px; text-align:center; color:#fff; vertical-align:middle; }
-.timeline-priority-0 { background:#94a3b8; }
-.timeline-priority-1 { background:#3b82f6; }
-.timeline-priority-2 { background:#f59e0b; }
-.timeline-priority-3 { background:#dc2626; }
-.timeline-priority-other { background:#6b7280; }
+.timeline-priority-key { display:inline-block; padding-left:6px; margin-right:6px; border-left:4px solid #6b7280; font-size:11px; font-weight:700; line-height:16px; vertical-align:middle; }
+.timeline-priority-key-0 { border-left-color:#94a3b8; }
+.timeline-priority-key-1 { border-left-color:#3b82f6; }
+.timeline-priority-key-2 { border-left-color:#eab308; }
+.timeline-priority-key-3 { border-left-color:#dc2626; }
 .weekly-timeline-priority-legend { display:flex; align-items:center; gap:4px; }
-.weekly-timeline-priority-legend .timeline-priority { cursor:help; }
+.weekly-timeline-priority-legend .timeline-priority-key { cursor:help; }

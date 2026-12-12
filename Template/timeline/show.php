@@ -31,7 +31,7 @@ $priorityLabels = array(
     <span class="weekly-timeline-priority-legend">
         <?= t('Priority') ?>:
         <?php for ($level = 3; $level >= 0; $level--): ?>
-            <span class="timeline-priority timeline-priority-<?= $level ?>"
+            <span class="timeline-priority-key timeline-priority-key-<?= $level ?>"
                   title="<?= $this->text->e(t('Priority').' P'.$level.' ('.$priorityLabels[$level].')') ?>">P<?= $level ?></span>
         <?php endfor ?>
     </span>
@@ -70,17 +70,16 @@ $priorityLabels = array(
         <?php foreach ($visibleDays as $day): ?>
                     <td class="<?= $isTodayColumn && $dayOfWeek === $day ? 'is-today' : '' ?>">
                         <?php foreach ($days[$day] as $task): if ((int) $task['group_id'] !== (int) $group['id']) continue; ?>
-                            <div class="timeline-task timeline-task-<?= $this->text->e($task['task_status']) ?>"
-                                 title="<?= $task['status_reason'] ? $this->text->e($task['status_reason']) : '' ?>">
+                            <?php
+                                $priority = (int) ($task['priority'] ?? 0);
+                                $priorityLevel = in_array($priority, array(0, 1, 2, 3), true) ? (string) $priority : 'other';
+                                $priorityLabel = $priorityLabels[$priority] ?? '';
+                                $priorityTitle = t('Priority').' '.($priority >= 0 ? 'P'.$priority : '-P'.abs($priority)).($priorityLabel !== '' ? ' ('.$priorityLabel.')' : '');
+                                $taskTitle = $task['status_reason'] ? $priorityTitle.' - '.$task['status_reason'] : $priorityTitle;
+                            ?>
+                            <div class="timeline-task timeline-task-<?= $this->text->e($task['task_status']) ?> timeline-task-priority-<?= $priorityLevel ?>"
+                                 title="<?= $this->text->e($taskTitle) ?>">
                                 <?php if ($task['color_id']): ?><span class="timeline-color" style="background:#<?= $this->text->e($task['color_id']) ?>"></span><?php endif ?>
-                                <?php
-                                    $priority = (int) ($task['priority'] ?? 0);
-                                    $priorityLevel = in_array($priority, array(0, 1, 2, 3), true) ? (string) $priority : 'other';
-                                    $priorityLabel = $priorityLabels[$priority] ?? '';
-                                    $priorityText = ($priority >= 0 ? 'P'.$priority : '-P'.abs($priority)).($priorityLabel !== '' ? ' ('.$priorityLabel.')' : '');
-                                ?>
-                                <span class="timeline-priority timeline-priority-<?= $priorityLevel ?>"
-                                      title="<?= $this->text->e(t('Priority').' '.$priorityText) ?>"><?= $this->text->e($priority >= 0 ? 'P'.$priority : '-P'.abs($priority)) ?></span>
                                 <?= $this->url->link($this->text->e($task['task_title']), 'TaskViewController', 'show', array('task_id' => $task['task_id'])) ?><br>
                                 <small><?= $this->text->e($task['project_name']) ?><?= $task['column_name'] ? ' / '.$this->text->e($task['column_name']) : '' ?></small>
                                 <?php if ($task['status_reason']): ?><br><small><?= $this->text->e($task['status_reason']) ?></small><?php endif ?>
